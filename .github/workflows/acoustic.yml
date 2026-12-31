@@ -6,8 +6,18 @@ permissions:
 jobs:
   solve:
     if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        range:
+          - {fmin: 100, fmax: 500}
+          - {fmin: 600, fmax: 1000}
+          - {fmin: 1100, fmax: 1500}
+          - {fmin: 1600, fmax: 2000}
+          - {fmin: 2100, fmax: 2500}
+          - {fmin: 2600, fmax: 3000}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -22,7 +32,38 @@ jobs:
           set -euo pipefail
           umask 077
           python3 -m pip install --disable-pip-version-check --no-input numpy cryptography
-          python3 solver.py
+          python3 solver.py --fmin ${{ matrix.range.fmin }} --fmax ${{ matrix.range.fmax }} --output piece-${{ matrix.range.fmin }}-${{ matrix.range.fmax }}.enc
+      - name: Return encrypted HRTF
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: melox-personal-bem-piece-${{ matrix.range.fmin }}-${{ matrix.range.fmax }}-${{ github.run_id }}
+          path: piece-${{ matrix.range.fmin }}-${{ matrix.range.fmax }}.enc
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+  combine:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    needs: solve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download encrypted pieces
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: melox-personal-bem-piece-*
+          path: pieces
+          merge-multiple: true
+      - name: Combine and encrypt
+        env:
+          ACOUSTIC_KEY: ${{ secrets.ACOUSTIC_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -m pip install --disable-pip-version-check --no-input numpy cryptography
+          python3 combine.py pieces result.enc
       - name: Return encrypted HRTF
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
