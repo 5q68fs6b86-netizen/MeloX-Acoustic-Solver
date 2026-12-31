@@ -1,0 +1,49 @@
+name: Encrypted acoustic field
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  field:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        pitch: [500, 625]
+        channel: [0, 1]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: c4250b09f0192b2fb3652cf13af67c84da2f2c7f
+          path: inputs
+      - name: Build numerical environment
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-numpy python3-cryptography libopenblas0-pthread
+          /usr/bin/python3 -c 'import numpy, cryptography'
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -DFIELD_DOUBLE -fopenmp field.cpp -o field
+      - name: Solve
+        env:
+          FIELD_V5_KEY: ${{ secrets.FIELD_V5_KEY }}
+          OMP_NUM_THREADS: '4'
+          OPENBLAS_NUM_THREADS: '4'
+        run: |
+          set -euo pipefail
+          umask 077
+          ulimit -c 0
+          /usr/bin/python3 -B field_job.py ${{ matrix.pitch }} ${{ matrix.channel }}
+      - name: Return sealed result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: field-${{ matrix.pitch }}-${{ matrix.channel }}-${{ github.run_id }}
+          path: result.enc
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
