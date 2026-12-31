@@ -1,0 +1,42 @@
+name: encrypted-acoustic-run
+on:
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: encrypted input blob attached to the run
+        required: true
+        type: string
+      profile:
+        description: non-sensitive solver profile name
+        required: true
+        default: trial
+        type: string
+permissions:
+  contents: read
+  actions: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decrypt and run
+        env:
+          INPUT_BLOB: ${{ inputs.payload }}
+          PRIVATE_KEY: ${{ secrets.ACOUSTIC_PRIVATE_KEY }}
+          PUBLIC_KEY: ${{ secrets.ACOUSTIC_PUBLIC_KEY }}
+          PROFILE: ${{ inputs.profile }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p private
+          printf '%s' "$INPUT_BLOB" | base64 -d | openssl pkeyutl -decrypt -inkey <(printf '%s' "$PRIVATE_KEY") -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out private/input.bin
+          python3 solver.py private/input.bin private/output.bin "$PROFILE"
+          openssl pkeyutl -encrypt -pubin -inkey <(printf '%s' "$PUBLIC_KEY") -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in private/output.bin -out private/output.enc
+      - name: Upload encrypted output
+        uses: actions/upload-artifact@v4
+        with:
+          name: acoustic-${{ github.run_id }}
+          path: private/output.enc
+          if-no-files-found: error
+          retention-days: 2
