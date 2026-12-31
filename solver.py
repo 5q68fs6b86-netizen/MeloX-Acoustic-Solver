@@ -13,8 +13,14 @@ def main():
     key=__import__('base64').b64decode(os.environ['ACOUSTIC_KEY'],validate=True)
     if len(key)!=32: raise ValueError('bad key')
     root=Path(__file__).resolve().parent
-    plain=uncrypt((root/'input.enc').read_bytes(),b'MeloX-BEM-input-v1',key)
-    with tempfile.TemporaryDirectory(prefix='melox-',dir=os.environ.get('RUNNER_TEMP')) as td:
+    blob=(root/'input.enc').read_bytes()
+    if blob[:4] != b'MXB1': raise ValueError('bad input envelope')
+    plain=uncrypt(blob[4:],b'MeloX-BEM-input-v1',key)
+    # solve.py deliberately accepts work directories only below its own
+    # directory. Keep the decrypted archive and solver files in a private
+    # temporary child of the checked-out repository so that restriction still
+    # protects against accidental writes elsewhere on the runner.
+    with tempfile.TemporaryDirectory(prefix='melox-',dir=root) as td:
         td=Path(td)
         with tarfile.open(fileobj=io.BytesIO(plain),mode='r:gz') as tf:
             names=tf.getnames()

@@ -1,3 +1,6 @@
 *.log
 private/
 *.npz
+result.enc
+__pycache__/
+wave.cpp
